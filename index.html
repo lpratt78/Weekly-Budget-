@@ -133,26 +133,46 @@ input,select{width:100%;font:inherit;font-size:16px;padding:12px;border:1px soli
 .btns .pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .btns .del{color:var(--bill)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--spd);outline-offset:2px}
-/* Tablet and up: wider page, centered tab bar, popups as centered windows. Phones (under 700px) are unchanged. */
+/* Tablet and up: wider page, centered tab bar, popups as centered windows. Phones held upright (under 700px) are unchanged. */
 @media(min-width:700px){
 main{max-width:720px;padding:24px}
-.tabs{justify-content:center}
-.tabs button{flex:0 1 auto;padding:16px 18px;font-size:13px}
+.tabs button{flex:0 0 auto;padding:16px 18px;font-size:13px}
+.tabs button:first-child{margin-left:auto}
+.tabs button:last-child{margin-right:auto}
 .ov{align-items:center;padding:24px}
 .sheet{border-radius:20px;max-width:560px;max-height:88vh;padding-bottom:20px}
 }
-/* Computer and tablet landscape: menu down the left side, Weekly screen in two columns. */
+/* Wide enough for two columns (iPad upright and wider): Weekly screen in two columns. */
+@media(min-width:760px){
+main:has(.wk){max-width:900px}
+.wk{columns:2;column-gap:16px}
+.wk>*{break-inside:avoid}
+.wk>.add{margin-top:0}
+}
+/* Phone held sideways: short and wide. Weekly in two columns, slimmer tab bar, room for the notch. */
+@media(orientation:landscape) and (max-height:540px) and (min-width:560px) and (max-width:999px){
+body{padding-bottom:56px}
+main{max-width:760px;padding:12px max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px))}
+main:has(.wk){max-width:none}
+.wk{columns:2;column-gap:12px}
+.wk>*{break-inside:avoid}
+.wk>.add{margin-top:0}
+.tabs{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.tabs button{flex:0 0 auto;padding:11px 14px;font-size:13px}
+.tabs button:first-child{margin-left:auto}
+.tabs button:last-child{margin-right:auto}
+.ov{align-items:center;padding:8px max(8px,env(safe-area-inset-right,0px)) 8px max(8px,env(safe-area-inset-left,0px))}
+.sheet{border-radius:16px;max-width:560px;max-height:calc(100vh - 16px);padding-bottom:16px}
+}
+/* Computer and iPad sideways: menu down the left side, Weekly screen in two wider columns. */
 @media(min-width:1000px){
 body{padding-bottom:24px;padding-left:200px}
 .tabs{top:0;right:auto;width:200px;flex-direction:column;justify-content:flex-start;overflow-x:hidden;overflow-y:auto;border-top:0;border-right:1px solid var(--ln);padding:24px 12px calc(12px + env(safe-area-inset-bottom,0px))}
-.tabs button{flex:0 0 auto;max-width:none;white-space:normal;text-align:left;font-size:15px;padding:12px 14px;border-radius:10px;margin-bottom:2px}
+.tabs button,.tabs button:first-child,.tabs button:last-child{flex:0 0 auto;max-width:none;margin-left:0;margin-right:0;white-space:normal;text-align:left;font-size:15px;padding:12px 14px;border-radius:10px;margin-bottom:2px}
 .tabs button.on{box-shadow:none;background:var(--bg)}
 .tabs button:hover{color:var(--ink)}
 main{max-width:760px;padding:32px}
 main:has(.wk){max-width:1120px}
-.wk{columns:2;column-gap:16px}
-.wk>*{break-inside:avoid}
-.wk>.add{margin-top:0}
 .item[role=button]:hover{opacity:.8}
 }
 </style>
@@ -688,7 +708,7 @@ function stubView(){
   const prev=stubFile?`<div style="margin-top:10px">${stubFile.img?`<img src="${stubFile.img}" alt="Your paystub" style="width:100%;max-height:280px;object-fit:contain;border-radius:8px;background:var(--bg)">`:''}<div class="row" style="padding:6px 0 0;border:0"><span>${esc(stubFile.name)}</span><button onclick="stubClear()" style="background:none;border:0;color:var(--spd);text-decoration:underline;font:inherit">Remove</button></div></div>`:'';
   const incName=(S.income.find(x=>x.id===curStub)||{name:'Income'}).name;
   return `<div class="ls"><h1>Paycheck breakdown</h1>${pbPicker()}
-  <div class="card" style="padding:12px 16px"><button class="add" style="margin:0" onclick="document.getElementById('sf').click()">Upload paystub</button>${prev}<div id="stubStat">${statHtml()}</div><div class="empty" style="padding:8px 0 0">Your paystub is read on your phone and never uploaded or saved. The amounts below are filled in for you, and you can edit any of them.</div><details style="margin-top:6px"><summary style="font-size:13px;color:var(--spd);cursor:pointer">Having trouble? Paste the text instead</summary><textarea id="stp" rows="5" placeholder="Copy the text from your paystub and paste it here" style="width:100%;margin-top:8px;font:12px monospace;padding:10px;border:1px solid var(--ln);border-radius:10px;background:var(--bg);color:var(--ink)"></textarea><button class="add" style="margin:8px 0 0;font-size:14px;padding:10px" onclick="stubPaste()">Fill in from this text</button></details><div style="font-size:11px;color:var(--mut);margin-top:8px">Paystub reader v56</div></div>
+  <div class="card" style="padding:12px 16px"><button class="add" style="margin:0" onclick="document.getElementById('sf').click()">Upload paystub</button>${prev}<div id="stubStat">${statHtml()}</div><div class="empty" style="padding:8px 0 0">Your paystub is read on your phone and never uploaded or saved. The amounts below are filled in for you, and you can edit any of them.</div><details style="margin-top:6px"><summary style="font-size:13px;color:var(--spd);cursor:pointer">Having trouble? Paste the text instead</summary><textarea id="stp" rows="5" placeholder="Copy the text from your paystub and paste it here" style="width:100%;margin-top:8px;font:12px monospace;padding:10px;border:1px solid var(--ln);border-radius:10px;background:var(--bg);color:var(--ink)"></textarea><button class="add" style="margin:8px 0 0;font-size:14px;padding:10px" onclick="stubPaste()">Fill in from this text</button></details><div style="font-size:11px;color:var(--mut);margin-top:8px">Paystub reader v57</div></div>
 <div class="card inc gt-iv" id="stubNet" style="padding:8px 16px">${stubNet()}</div>
   <div id="stubPie">${stubPaycheck()}</div>
   <h1>Weekly and yearly breakdown</h1><div id="stubOut">${stubOut()}</div>
