@@ -11,6 +11,10 @@
 <meta name="apple-mobile-web-app-title" content="Budget">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Weekly Budget</title>
+<script>/* Google sign-in coming back to the iPhone home-screen app: keep the result, then carry on loading the app. */
+(function(){try{var h=location.hash;if(!/[#&](access_token|error)=/.test(h))return;var s=JSON.parse(localStorage.getItem('wb_gredir')||'null'),p=new URLSearchParams(h.slice(1));if(!s||p.get('state')!==s.st)return;localStorage.removeItem('wb_gredir');
+if(p.get('access_token')){localStorage.setItem('wb_gtok',JSON.stringify({tok:p.get('access_token'),exp:Date.now()+(Number(p.get('expires_in')||3600)-60)*1000}));localStorage.setItem('wb_autosync','1');localStorage.setItem('wb_gresume',s.act||'sync')}else localStorage.setItem('wb_gresume','err:'+(p.get('error')||'unknown'));
+history.replaceState(null,'',s.ret)}catch(e){}})();</script>
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
@@ -1027,12 +1031,21 @@ const GCID='612043297837-soidpcgim4j5ph9hfqbe4tlvgd32b25c.apps.googleusercontent
 const DRV_NAME='weekly-budget-backup.json',GSI='https://accounts.google.com/gsi/client';
 const canDrive=()=>!(window.claude&&window.claude.use);
 const gcid=()=>{try{return localStorage.getItem('wb_gcid')||GCID}catch(e){return GCID}};
-let gTok=null,gExp=0;
+let gTok=null,gExp=0,gNext='sync';
+/* iPhone home-screen apps can't get an answer back from Google's pop-up window, so there the app
+   goes to Google's sign-in page itself and Google sends it back here (see the script at the top). */
+const iosApp=()=>navigator.standalone===true;
+function gRedirect(act){
+  const st=Math.random().toString(36).slice(2)+Date.now().toString(36);
+  try{localStorage.setItem('wb_gredir',JSON.stringify({st,act:act||'sync',ret:location.href.split('#')[0]}))}catch(e){}
+  location.href='https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:gcid(),redirect_uri:new URL('./',location.href).href,response_type:'token',scope:'https://www.googleapis.com/auth/drive.file',state:st,include_granted_scopes:'true'});
+}
 function driveStat(k,t){const e=$('dm');if(e){e.style.color=k==='err'?'var(--bill)':k==='ok'?'var(--sav)':'var(--mut)';e.textContent=t}}
 function driveToken(){
   return new Promise(async(res,rej)=>{
     if(gTok&&Date.now()<gExp)return res(gTok);
     if(tokValid())return res(gTok);
+    if(iosApp()){gRedirect(gNext);return}
     try{await loadScript(GSI)}catch(e){return rej(new Error('Could not reach Google. Check your connection and try again.'))}
     try{
       const c=google.accounts.oauth2.initTokenClient({client_id:gcid(),scope:'https://www.googleapis.com/auth/drive.file',
@@ -1055,7 +1068,7 @@ async function driveFind(){
   const j=await r.json();return (j.files||[])[0]||null;
 }
 async function driveSave(){
-  driveStat('','Saving to Google Drive…');
+  gNext='save';driveStat('','Saving to Google Drive…');
   try{
     const f=await driveFind(),body=backupText();
     if(f)await drv('https://www.googleapis.com/upload/drive/v3/files/'+f.id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
@@ -1066,7 +1079,7 @@ async function driveSave(){
   }catch(e){driveStat('err',e.message||'Could not save to Google Drive.')}
 }
 async function driveRestore(){
-  driveStat('','Looking for your backup…');
+  gNext='restore';driveStat('','Looking for your backup…');
   try{
     const f=await driveFind();
     if(!f){driveStat('err','No backup was found in this Google account. Save one first.');return}
@@ -1299,7 +1312,7 @@ async function syncNow(inter){
   if(!gcid()){if(inter)driveSheet();return}
   if(!navigator.onLine){if(inter)msg('Offline','Connect to the internet and tap Sync again.');return}
   if(!inter&&!(localStorage.getItem('wb_autosync')==='1'&&tokValid()))return;
-  syncBusy=true;syncBtn();
+  gNext='sync';syncBusy=true;syncBtn();
   try{
     syncFile=await driveFind();
     let remote=null;
@@ -1319,7 +1332,13 @@ async function syncNow(inter){
   finally{syncBusy=false;syncBtn()}
 }
 window.addEventListener('online',()=>syncNow(false));
-migrateStubs();render();maybeNotify();syncNow(false);
+migrateStubs();render();maybeNotify();
+/* Back from Google's sign-in page (iPhone home-screen app): finish what was tapped. */
+(function(){let a=null;try{a=localStorage.getItem('wb_gresume');localStorage.removeItem('wb_gresume')}catch(e){}
+  if(!a)return syncNow(false);
+  if(a.indexOf('err:')===0)return msg('Google sign-in',a==='err:access_denied'?'Google access was not allowed.':'Google sign-in did not finish. Try again.');
+  if(a==='save'){driveSheet();driveSave()}else if(a==='restore'){driveSheet();driveRestore()}else syncNow(true);
+})();
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(rollAllStubs()&&!$('ov').classList.contains('show'))render();syncNow(false)});
 </script>
 </body>
