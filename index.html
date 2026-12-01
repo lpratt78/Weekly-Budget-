@@ -188,7 +188,8 @@ main:has(.wk){max-width:1120px}
 let S={bills:[],income:[],savings:[],extras:[],xcats:null,xfers:[],target:'',goal:'',spendGoal:'',goalOff:false,stub:null,stubs:{}};
 try{S=Object.assign(S,JSON.parse(localStorage.getItem('wb')||'{}'))}catch(e){}
 if(!Array.isArray(S.extras))S.extras=[];if(!Array.isArray(S.xfers))S.xfers=[];if(!Array.isArray(S.xcats))S.xcats=[{id:'c_spend',name:'Spending'},{id:'c_bills',name:'Bills'},{id:'c_save',name:'Savings'}];
-const save=()=>{try{localStorage.setItem('wb',JSON.stringify(S))}catch(e){}};
+var syncApplying=false;
+const save=()=>{try{localStorage.setItem('wb',JSON.stringify(S));if(!syncApplying)localStorage.setItem('wb_mod',String(Date.now()))}catch(e){}if(!syncApplying)schedSync()};
 const $=s=>document.getElementById(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -793,7 +794,7 @@ function weekView(){
   <div class="row"><span><i class="dot" style="background:var(--spd)"></i>Spending${inc>0?' · '+Math.round(Math.max(spd,0)/inc*100)+'%':''}</span><b>${fmt(spd*52)}</b></div></div>`;
   const onlyTot=(l,c)=>tot(sum(l.map(x=>x.amount*factor[x.rep])),c);
   h+=`<div class="card inc" ${nav('income')}><h2>Income</h2>${onlyTot(S.income,'iv')}</div><div class="card bill" ${nav('bills')}><h2>Bills</h2>${onlyTot(S.bills,'bv')}</div>${ext>0?`<div class="card ext" ${nav('extra')}><h2>Extra payments</h2>${tot(ext,'ex')}</div>`:''}<div class="card green" ${nav('savings')}><h2>Savings</h2>${tot(savT,'sv')}</div>`;
-  h+=`<button class="add" style="margin:12px 0 0" onclick="saveRestoreSheet()">Save/Restore</button>`;
+  h+=`<div style="display:flex;gap:8px;margin:12px 0 0"><button class="add" style="margin:0;flex:2" onclick="saveRestoreSheet()">Save/Restore</button><button class="add" id="syncb" style="margin:0;flex:1;background:var(--sf);color:var(--ink);border:1px solid var(--ln)" onclick="syncNow(true)" title="${esc(syncInfo())}">${syncBusy?'Syncing…':'⟳ Sync'}</button></div>`;
   return '<div class="wk">'+h+'</div>';
 }
 function setTarget(v){S.target=v===''?'':String(Math.max(0,parseFloat(v)||0));save();render()}
@@ -1021,8 +1022,8 @@ function cleanBackup(d){
   };
 }
 const taStyle='width:100%;font:12px monospace;padding:10px;border:1px solid var(--ln);border-radius:10px;background:var(--bg);color:var(--ink)';
-function backupText(){return JSON.stringify({app:'weekly-budget',version:1,savedAt:new Date().toISOString(),data:{bills:S.bills,income:S.income,savings:S.savings,goal:S.goal,spendGoal:S.spendGoal,extras:S.extras,xcats:S.xcats,xfers:S.xfers,stubs:S.stubs}})}
-const GCID='';
+function backupText(){return JSON.stringify({app:'weekly-budget',version:1,savedAt:new Date().toISOString(),modAt:numLS('wb_mod')||Date.now(),data:{bills:S.bills,income:S.income,savings:S.savings,goal:S.goal,spendGoal:S.spendGoal,extras:S.extras,xcats:S.xcats,xfers:S.xfers,stubs:S.stubs}})}
+const GCID='612043297837-soidpcgim4j5ph9hfqbe4tlvgd32b25c.apps.googleusercontent.com';
 const DRV_NAME='weekly-budget-backup.json',GSI='https://accounts.google.com/gsi/client';
 const canDrive=()=>!(window.claude&&window.claude.use);
 const gcid=()=>{try{return localStorage.getItem('wb_gcid')||GCID}catch(e){return GCID}};
@@ -1031,10 +1032,11 @@ function driveStat(k,t){const e=$('dm');if(e){e.style.color=k==='err'?'var(--bil
 function driveToken(){
   return new Promise(async(res,rej)=>{
     if(gTok&&Date.now()<gExp)return res(gTok);
+    if(tokValid())return res(gTok);
     try{await loadScript(GSI)}catch(e){return rej(new Error('Could not reach Google. Check your connection and try again.'))}
     try{
       const c=google.accounts.oauth2.initTokenClient({client_id:gcid(),scope:'https://www.googleapis.com/auth/drive.file',
-        callback:r=>{if(r.error)return rej(new Error(r.error==='access_denied'?'Google access was not allowed.':'Google sign-in failed ('+r.error+').'));gTok=r.access_token;gExp=Date.now()+(Number(r.expires_in||3600)-60)*1000;res(gTok)},
+        callback:r=>{if(r.error)return rej(new Error(r.error==='access_denied'?'Google access was not allowed.':'Google sign-in failed ('+r.error+').'));gTok=r.access_token;gExp=Date.now()+(Number(r.expires_in||3600)-60)*1000;try{localStorage.setItem('wb_gtok',JSON.stringify({tok:gTok,exp:gExp}));localStorage.setItem('wb_autosync','1')}catch(e){}res(gTok)},
         error_callback:e=>rej(new Error(e&&e.type==='popup_closed'?'The Google window was closed.':'The Google sign-in window could not open. Allow pop-ups for this page and try again.'))});
       c.requestAccessToken({prompt:''});
     }catch(e){rej(new Error('Google sign-in is not available right now.'))}
@@ -1043,7 +1045,7 @@ function driveToken(){
 async function drv(url,opt){
   const t=await driveToken(),o=opt||{};
   const r=await fetch(url,{...o,headers:{...(o.headers||{}),Authorization:'Bearer '+t}});
-  if(r.status===401)gTok=null;
+  if(r.status===401){gTok=null;try{localStorage.removeItem('wb_gtok')}catch(e){}}
   if(!r.ok)throw new Error(r.status===401||r.status===403?'Google Drive did not allow that. Try again, or check the Client ID.':'Google Drive error ('+r.status+').');
   return r;
 }
@@ -1059,6 +1061,7 @@ async function driveSave(){
     if(f)await drv('https://www.googleapis.com/upload/drive/v3/files/'+f.id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
     else{const b='wbb'+Date.now(),mp='--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:DRV_NAME,mimeType:'application/json'})+'\r\n--'+b+'\r\nContent-Type: application/json\r\n\r\n'+body+'\r\n--'+b+'--';
       await drv('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp})}
+    setLS('wb_synced',numLS('wb_mod'));
     driveStat('ok','Saved to your Google Drive at '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'.');
   }catch(e){driveStat('err',e.message||'Could not save to Google Drive.')}
 }
@@ -1189,12 +1192,12 @@ function readBackup(inp){
   r.onerror=()=>msg('Could not restore','The file could not be read.');
   r.readAsText(f);
 }
-function applyRestore(){
+function applyRestore(quiet){
   if(!pending)return;
   S.bills=pending.bills;S.income=pending.income;S.savings=pending.savings;if(pending.extras&&pending.extras.length||pending.fromJson)S.extras=pending.extras||[];if(pending.fromJson){if(pending.xcats)S.xcats=pending.xcats;const ids=S.xcats.map(c=>c.id);S.xfers=(pending.xfers||[]).filter(t=>ids.includes(t.from)&&ids.includes(t.to)&&t.from!==t.to)}S.goal=pending.goal||'';if(pending.spendGoal!==undefined)S.spendGoal=pending.spendGoal;delete S.acct;S.stubs=pending.stubs||{};S.stub=null;
   if(pending.legacy&&!Object.keys(S.stubs).length&&S.income.length){const t=S.income.find(x=>x.id===PC)||S.income[0];t.stub=true;S.stubs[t.id]=pending.legacy}
   pending=null;
-  save();render();scrollTo(0,0);
+  save();render();if(quiet)return;scrollTo(0,0);
   msg('Restored','Your budget has been restored.');
 }
 function askClear(kind){
@@ -1263,8 +1266,61 @@ let hasDl=false,dl=null;
 const localDl={save:async({filename,data})=>{const blob=new Blob([data]);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}};
 try{if(window.claude&&claude.use){claude.use('downloads').then(d=>{if(d){dl=d;hasDl=true;render()}}).catch(()=>{})}else{dl=localDl;hasDl=true}}catch(e){}
 if('serviceWorker' in navigator)window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})});
-migrateStubs();render();maybeNotify();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&rollAllStubs()&&!$('ov').classList.contains('show'))render()});
+
+// ---- Quick sync with Google Drive ----
+// Whole-budget sync: whichever side changed since the last sync wins; if both changed, you choose.
+var syncBusy=false,syncT=null,syncRemote=null,syncFile=null;
+function numLS(k){try{return Number(localStorage.getItem(k))||0}catch(e){return 0}}
+function setLS(k,v){try{localStorage.setItem(k,String(v))}catch(e){}}
+function tokValid(){try{const t=JSON.parse(localStorage.getItem('wb_gtok')||'null');if(t&&t.exp>Date.now()+60000){gTok=t.tok;gExp=t.exp;return true}}catch(e){}return false}
+function syncInfo(){const t=numLS('wb_lastsync');return t?'Last synced '+new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Not synced yet'}
+function syncBtn(t){const b=$('syncb');if(b){b.textContent=t||(syncBusy?'Syncing…':'⟳ Sync');b.title=syncInfo()}}
+function schedSync(){if(typeof localStorage==='undefined')return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(false),4000)}
+async function drivePut(f,body){
+  if(f)return drv('https://www.googleapis.com/upload/drive/v3/files/'+f.id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+  const b='wbb'+Date.now(),mp='--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:DRV_NAME,mimeType:'application/json'})+'\r\n--'+b+'\r\nContent-Type: application/json\r\n\r\n'+body+'\r\n--'+b+'--';
+  return drv('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp});
+}
+function syncDone(t){const now=Date.now();setLS('wb_lastsync',now);syncBtn(t);setTimeout(()=>syncBtn(),2500)}
+async function syncPush(){
+  const lm=numLS('wb_mod')||Date.now();setLS('wb_mod',lm);
+  await drivePut(syncFile,backupText());setLS('wb_synced',lm);syncDone('Synced ✓');
+}
+function syncPull(o){
+  const rm=Number(o.modAt)||Date.parse(o.savedAt)||Date.now();
+  pending=cleanBackup(o.data);pending.fromJson=true;{const g=parseFloat(o.data.goal);pending.goal=g>0?String(Math.min(100,g)):'';const sg=parseFloat(o.data.spendGoal);pending.spendGoal=sg>0?String(Math.min(1e7,sg)):''}pending.stubs=cleanStubs(o.data.stubs,pending.income);pending.legacy=cleanStub(o.data.stub);
+  syncApplying=true;try{applyRestore(true)}finally{syncApplying=false}
+  setLS('wb_mod',rm);setLS('wb_synced',rm);syncDone('Synced ✓');
+}
+async function syncKeepLocal(){syncBusy=true;syncBtn();try{await syncPush()}catch(e){msg('Sync failed',e.message||'Could not reach Google Drive.')}finally{syncBusy=false;syncBtn()}}
+function syncUseDrive(){if(syncRemote)syncPull(syncRemote)}
+async function syncNow(inter){
+  if(syncBusy||!canDrive())return;
+  if(!gcid()){if(inter)driveSheet();return}
+  if(!navigator.onLine){if(inter)msg('Offline','Connect to the internet and tap Sync again.');return}
+  if(!inter&&!(localStorage.getItem('wb_autosync')==='1'&&tokValid()))return;
+  syncBusy=true;syncBtn();
+  try{
+    syncFile=await driveFind();
+    let remote=null;
+    if(syncFile){try{const o=JSON.parse(await (await drv('https://www.googleapis.com/drive/v3/files/'+syncFile.id+'?alt=media')).text());if(o&&o.app==='weekly-budget'&&o.data)remote=o}catch(e){}}
+    const local=JSON.parse(backupText()),lm=numLS('wb_mod'),ls=numLS('wb_synced');
+    if(!remote){await syncPush();return}
+    const rm=Number(remote.modAt)||Date.parse(remote.savedAt)||0;
+    if(JSON.stringify(remote.data)===JSON.stringify(local.data)){setLS('wb_synced',Math.max(lm,rm));setLS('wb_mod',Math.max(lm,rm));syncDone(inter?'Up to date ✓':'');return}
+    const localNew=lm>ls,remoteNew=rm>ls;
+    if(remoteNew&&!localNew){syncPull(remote);return}
+    if(localNew&&!remoteNew){await syncPush();return}
+    syncRemote=remote;
+    if(!inter&&$('ov').classList.contains('show'))return;
+    const when=t=>t?new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'unknown';
+    msg('Changes in two places',`This device and Google Drive were both changed since the last sync. This device: changed ${when(lm)}. Google Drive: changed ${when(rm)}. Which one do you want to keep? The other one is replaced.`,[['Keep this device','syncKeepLocal()'],['Use Google Drive','syncUseDrive()']]);
+  }catch(e){if(inter)msg('Sync failed',e.message||'Could not reach Google Drive.')}
+  finally{syncBusy=false;syncBtn()}
+}
+window.addEventListener('online',()=>syncNow(false));
+migrateStubs();render();maybeNotify();syncNow(false);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(rollAllStubs()&&!$('ov').classList.contains('show'))render();syncNow(false)});
 </script>
 </body>
 </html>
