@@ -1035,6 +1035,13 @@ let gTok=null,gExp=0,gNext='sync';
 /* iPhone home-screen apps can't get an answer back from Google's pop-up window, so there the app
    goes to Google's sign-in page itself and Google sends it back here (see the script at the top). */
 const iosApp=()=>navigator.standalone===true;
+/* Inside a Home Assistant dashboard (a frame) Google sign-in can't open, so Drive goes through the phone's share sheet and file picker. */
+const framed=(()=>{try{return window.top!==window}catch(e){return true}})();
+function shareSave(){
+  const f=new File([backupText()],'weekly-budget-backup.json',{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f],title:'Weekly Budget backup'}).then(()=>driveStat('ok','Backup handed off. If you picked Drive, it is saved there.')).catch(e=>{if(e&&e.name!=='AbortError')driveStat('err','The share sheet could not open.')});
+  else saveBackup();
+}
 function gRedirect(act){
   const st=Math.random().toString(36).slice(2)+Date.now().toString(36);
   try{localStorage.setItem('wb_gredir',JSON.stringify({st,act:act||'sync',ret:location.href.split('#')[0]}))}catch(e){}
@@ -1068,6 +1075,7 @@ async function driveFind(){
   const j=await r.json();return (j.files||[])[0]||null;
 }
 async function driveSave(){
+  if(framed)return shareSave();
   gNext='save';driveStat('','Saving to Google Drive…');
   try{
     const f=await driveFind(),body=backupText();
@@ -1079,6 +1087,7 @@ async function driveSave(){
   }catch(e){driveStat('err',e.message||'Could not save to Google Drive.')}
 }
 async function driveRestore(){
+  if(framed){closeForm();$('rf').click();return}
   gNext='restore';driveStat('','Looking for your backup…');
   try{
     const f=await driveFind();
@@ -1091,6 +1100,7 @@ function setGcid(){const v=($('gc').value||'').trim();if(!/\.apps\.googleusercon
 function resetGcid(){try{localStorage.removeItem('wb_gcid')}catch(e){}gTok=null;driveSheet()}
 function driveSheet(){
   const id=gcid(),sec='background:var(--sf);color:var(--ink);border:1px solid var(--ln)';
+  if(framed){$('sheet').innerHTML=`<h3>Google Drive backup</h3><div style="color:var(--mut);margin-bottom:10px;font-size:14px">Inside Home Assistant, Google sign-in can't open, so this uses your phone's share sheet.<br><b>Save:</b> pick <b>Drive</b> (or Save to Files › Google Drive).<br><b>Restore:</b> tap <b>Browse</b> › <b>Google Drive</b> and open weekly-budget-backup.json.</div><button class="add" style="margin:0 0 8px" onclick="driveSave()">Save to Google Drive</button><button class="add" style="margin:0;${sec}" onclick="driveRestore()">Restore from Google Drive</button><div id="dm" style="font-size:13px;min-height:18px;margin-top:10px"></div><div class="btns"><button onclick="closeForm()">Close</button></div>`;$('ov').classList.add('show');return}
   $('sheet').innerHTML=id?`<h3>Google Drive backup</h3><div style="color:var(--mut);margin-bottom:10px;font-size:14px">Save puts a file named weekly-budget-backup.json in your Google Drive. Restore reads the newest copy back into this device. The app can only see files it created.</div><button class="add" style="margin:0 0 8px" onclick="driveSave()">Save to Google Drive</button><button class="add" style="margin:0;${sec}" onclick="driveRestore()">Restore from Google Drive</button><div id="dm" style="font-size:13px;min-height:18px;margin-top:10px"></div><div class="btns"><button onclick="closeForm()">Close</button></div>${GCID?'':'<div style="margin-top:8px"><button style="background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--mut);text-decoration:underline" onclick="resetGcid()">Change Client ID</button></div>'}`
   :`<h3>Google Drive backup</h3><div style="color:var(--mut);margin-bottom:8px;font-size:14px">Google Drive needs a free Client ID from your Google account, set up once. Paste it here.</div><label for="gc">Client ID</label><input id="gc" placeholder="1234-abcd.apps.googleusercontent.com" autocapitalize="off" autocorrect="off" spellcheck="false"><div id="dm" style="font-size:13px;min-height:18px;margin-top:8px"></div><div class="btns"><button onclick="closeForm()">Cancel</button><button class="pri" onclick="setGcid()">Save Client ID</button></div>`;
   $('ov').classList.add('show');
@@ -1309,6 +1319,7 @@ async function syncKeepLocal(){syncBusy=true;syncBtn();try{await syncPush()}catc
 function syncUseDrive(){if(syncRemote)syncPull(syncRemote)}
 async function syncNow(inter){
   if(syncBusy||!canDrive())return;
+  if(framed){if(inter)driveSheet();return}
   if(!gcid()){if(inter)driveSheet();return}
   if(!navigator.onLine){if(inter)msg('Offline','Connect to the internet and tap Sync again.');return}
   if(!inter&&!(localStorage.getItem('wb_autosync')==='1'&&tokValid()))return;
