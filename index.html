@@ -179,6 +179,10 @@ main{max-width:760px;padding:32px}
 main:has(.wk){max-width:1120px}
 .item[role=button]:hover{opacity:.8}
 }
+/* Quick Sync button, top right of the first screen (same spot as Movie Tracker and Book Tracker). */
+.wk-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px}
+.wk-top h1{margin:0}
+.wk-sync{border:1px solid var(--ln);background:var(--sf);color:var(--ink);font-family:inherit;font-weight:600;font-size:14px;padding:7px 12px;border-radius:10px;cursor:pointer;white-space:nowrap}
 /* Backup & sync card: the same card in Movie Tracker, Weekly Budget and Book Tracker. */
 .bs-card{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:12px;text-align:left;--acc:var(--sav)}
 .sheet .bs-card{border:0;padding:0;margin:0}
@@ -790,7 +794,7 @@ function weekView(){
     :short>0?`<div class="warn">Savings are short by ${fmt(short)} a week. After bills, only ${fmt(savT)} is left for savings (planned ${fmt(sav)}). Nothing is left for spending.</div>`
     :has?`<div class="cap" style="margin-top:8px">${extra>0?`${fmt(extra)} a week (${fmt(extra*52/12)} a month) of unspent money is going to savings. It shrinks as you add bills.`:'Nothing extra left over, so only your planned savings are covered.'}</div>`:'';
   const pct=v=>inc>0?Math.max(0,Math.min(100,v/inc*100)):0;
-  let h=paycheckCard()+potentialCard()+remindersCard();
+  let h=`<div class="wk-top"><h1>Weekly</h1><button id="syncb" class="wk-sync" onclick="syncNow(true)" title="${esc(syncInfo())}">${syncBusy?'Syncing…':'↻ Sync'}</button></div>`+paycheckCard()+potentialCard()+remindersCard();
   h+=`<div class="hero"><div class="cap">${label}</div><div class="big" style="color:${big<0?'var(--bill)':'var(--ink)'}">${fmt(big)}</div>
   ${pie([[bil,'var(--bill)'],[ext,'var(--ext)'],[savT,'var(--sav)'],[Math.max(spd,0),'var(--spd)']],inc>0?savT/inc*100:0)}
   ${note}
@@ -1481,7 +1485,7 @@ function numLS(k){try{return Number(localStorage.getItem(k))||0}catch(e){return 
 function setLS(k,v){try{localStorage.setItem(k,String(v))}catch(e){}}
 function tokValid(){try{const t=JSON.parse(localStorage.getItem('wb_gtok')||'null');if(t&&t.exp>Date.now()+60000){gTok=t.tok;gExp=t.exp;return true}}catch(e){}return false}
 function syncInfo(){const t=numLS('wb_lastsync');return t?'Last synced '+new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Not synced yet'}
-function syncBtn(t){const b=$('syncb');if(b){b.textContent=t||(syncBusy?'Syncing…':'⟳ Sync');b.title=syncInfo()}const l=$('bsl');if(l)l.textContent=syncBusy?'Syncing…':syncInfo()}
+function syncBtn(t){const b=$('syncb');if(b){b.textContent=t||(syncBusy?'Syncing…':'↻ Sync');b.title=syncInfo()}const l=$('bsl');if(l)l.textContent=syncBusy?'Syncing…':syncInfo()}
 function schedSync(){if(typeof localStorage==='undefined')return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(false),4000)}
 async function drivePut(f,body){
   if(f)return drv('https://www.googleapis.com/upload/drive/v3/files/'+f.id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
