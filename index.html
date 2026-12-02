@@ -1037,6 +1037,66 @@ let gTok=null,gExp=0,gNext='sync';
 const iosApp=()=>navigator.standalone===true;
 /* Inside a Home Assistant dashboard (a frame) Google sign-in can't open, so Drive goes through the phone's share sheet and file picker. */
 const framed=(()=>{try{return window.top!==window}catch(e){return true}})();
+/* Talks to the "app-bridge-card" in a Home Assistant dashboard, which saves to and loads from S:\AppBackups.
+   Only answers from the Home Assistant page that holds this app count. */
+const HA = (() => {
+  const inFrame = (() => { try { return window.top !== window; } catch { return true; } })();
+  const okOrigin = (o) => { try { const h = new URL(o).hostname; return /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(h) || /(^|\.)(homeassistant\.local|ts\.net|ui\.nabu\.casa)$/.test(h) || h === "homeassistant"; } catch { return false; } };
+  let origin = null, seq = 0, ready = null;
+  const waiting = {};
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (e.source !== window.parent || !okOrigin(e.origin) || !m || m.bridge !== "ha-app" || !waiting[m.id]) return;
+    origin = e.origin;
+    const w = waiting[m.id]; delete waiting[m.id]; clearTimeout(w.t);
+    m.ok ? w.ok(m) : w.bad(new Error(m.error || "Home Assistant couldn't do that."));
+  });
+  function ask(op, extra = {}, ms = 30000) {
+    if (!inFrame) return Promise.reject(new Error("Not inside Home Assistant"));
+    if (op !== "hello" && !origin) return Promise.reject(new Error("Home Assistant isn't connected"));
+    const id = "r" + (++seq) + "-" + Date.now();
+    return new Promise((ok, bad) => {
+      waiting[id] = { ok, bad, t: setTimeout(() => { delete waiting[id]; bad(new Error("Home Assistant didn't answer. Is the office PC on?")); }, ms) };
+      window.parent.postMessage({ bridge: "ha-app", id, op, ...extra }, op === "hello" ? "*" : origin);
+    });
+  }
+  return {
+    /* true when running inside the Home Assistant card */
+    ready() { return ready ||= inFrame ? ask("hello", {}, 2500).then(() => true, () => false) : Promise.resolve(false); },
+    /* the saved text, or null if nothing is saved yet */
+    async load() { return (await ask("load")).data; },
+    async save(text) { await ask("save", { data: text }, 120000); },
+  };
+})();
+
+/* Inside Home Assistant: the budget is shared through S:\AppBackups\weekly-budget.json. */
+let haOn=false;
+function haPush(){const m=numLS('wb_mod')||Date.now();setLS('wb_mod',m);return HA.save(backupText()).then(()=>{setLS('wb_hsynced',m);syncDone('Synced ✓')})}
+function haPull(o){syncPull(o);setLS('wb_hsynced',Number(o.modAt)||Date.parse(o.savedAt)||Date.now())}
+async function haRemote(){const t=await HA.load();if(!t)return null;try{const o=JSON.parse(t);if(o&&o.app==='weekly-budget'&&o.data)return o}catch(e){}throw new Error('The file on the S: drive is not a Weekly Budget backup.')}
+async function haSync(inter){
+  if(syncBusy)return;syncBusy=true;syncBtn();
+  try{
+    const remote=await haRemote(),local=JSON.parse(backupText()),lm=numLS('wb_mod'),ls=numLS('wb_hsynced');
+    if(!remote){await haPush();return}
+    const rm=Number(remote.modAt)||Date.parse(remote.savedAt)||0;
+    if(JSON.stringify(remote.data)===JSON.stringify(local.data)){const v=Math.max(lm,rm);setLS('wb_hsynced',v);setLS('wb_mod',v);syncDone(inter?'Up to date ✓':'');return}
+    const localNew=lm>ls,remoteNew=rm>ls;
+    if(remoteNew&&!localNew){haPull(remote);return}
+    if(localNew&&!remoteNew){await haPush();return}
+    syncRemote=remote;
+    if(!inter&&$('ov').classList.contains('show'))return;
+    const when=t=>t?new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'unknown';
+    msg('Changes in two places',`This device and the shared copy on the S: drive were both changed since the last sync. This device: changed ${when(lm)}. Shared copy: changed ${when(rm)}. Which one do you want to keep? The other one is replaced.`,[['Keep this device','haKeep()'],['Use shared copy','haUseShared()']]);
+  }catch(e){if(inter)msg('Sync failed',e.message||'Could not reach the S: drive.')}
+  finally{syncBusy=false;syncBtn()}
+}
+async function haKeep(){syncBusy=true;syncBtn();try{await haPush()}catch(e){msg('Sync failed',e.message)}finally{syncBusy=false;syncBtn()}}
+function haUseShared(){if(syncRemote)haPull(syncRemote)}
+function haSaveAsk(){msg('Save to S: drive?','This replaces the shared copy on the S: drive with the budget on this device.',[['Cancel',''],['Save','haSaveNow()']])}
+async function haSaveNow(){syncBusy=true;syncBtn();try{await haPush();msg('Saved','Saved to the S: drive.')}catch(e){msg('Could not save',e.message)}finally{syncBusy=false;syncBtn()}}
+function haRestoreAsk(){msg('Restore from S: drive?','This replaces the budget on this device with the shared copy on the S: drive.',[['Cancel',''],['Restore','haRestoreNow()']])}
+async function haRestoreNow(){try{const o=await haRemote();if(!o)return msg('Nothing saved yet','Nothing has been saved to the S: drive yet.');haPull(o)}catch(e){msg('Could not restore',e.message)}}
 function shareSave(){
   const f=new File([backupText()],'weekly-budget-backup.json',{type:'application/json'});
   if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f],title:'Weekly Budget backup'}).then(()=>driveStat('ok','Backup handed off. If you picked Drive, it is saved there.')).catch(e=>{if(e&&e.name!=='AbortError')driveStat('err','The share sheet could not open.')});
@@ -1164,18 +1224,19 @@ function readExcel(inp){
 }
 function saveRestoreSheet(){
   const sec='background:var(--sf);color:var(--ink);border:1px solid var(--ln)',b=(label,fn,st)=>`<button class="add" style="margin:0 0 8px;font-size:15px;padding:12px;${st||''}" onclick="${fn}">${label}</button>`;
-  const hd=t=>`<div style="font-size:13px;font-weight:600;color:var(--mut);margin:12px 0 8px">${t}</div>`;
-  $('sheet').innerHTML=`<h3 style="margin-bottom:0">Save / Restore</h3>
-  ${hd('Save')}
-  ${hasDl?b('Export to Excel',"closeForm();exportXlsx()")+b('Save backup file',"closeForm();saveBackup()",sec):''}
-  ${b('Save to Internal Backup','saveInternal()',sec)}
-  ${canDrive()?b('Save to Google Drive','driveSheet()',sec):''}
-  ${b('Copy backup text','copySheet()',sec)}
-  ${hd('Restore')}
+  const hd=t=>`<div style="font-size:13px;font-weight:600;color:var(--mut);margin:14px 0 8px">${t}</div>`,note=t=>`<div style="font-size:12px;color:var(--mut);margin:-2px 0 8px">${t}</div>`;
+  $('sheet').innerHTML=`<h3 style="margin-bottom:0">Backup &amp; sync</h3>
+  ${haOn?hd('Shared sync (Home Assistant)')+note('Syncs with everyone using this app in Home Assistant, through the S: drive (AppBackups\\weekly-budget.json). It syncs when the app opens, when you come back to it, and a few seconds after changes.')+b('⟳ Sync now','closeForm();syncNow(true)')+note(esc(syncInfo()))
+   +hd('S: drive')+b('Save to S: drive','haSaveAsk()',sec)+b('Restore from S: drive','haRestoreAsk()',sec)
+   :canDrive()?hd('Google Drive')+b('Save to Google Drive','driveSheet()',sec)+b('Restore from Google Drive','driveSheet()',sec):''}
+  ${hd('This device')}
+  ${hasDl?b('Save a backup file',"closeForm();saveBackup()",sec):''}
+  ${b('Restore from a backup file or text','restoreSheet()',sec)}
+  ${hasDl?b('Export to Excel',"closeForm();exportXlsx()",sec):''}
   ${b('Restore from Excel',"closeForm();document.getElementById('xf').click()",sec)}
+  ${b('Save to Internal Backup','saveInternal()',sec)}
   ${b('Restore from Internal Backup','restoreInternal()',sec)}
-  ${canDrive()?b('Restore from Google Drive','driveSheet()',sec):''}
-  ${b('Restore from backup file or text','restoreSheet()',sec)}
+  ${b('Copy backup text','copySheet()',sec)}
   <div style="font-size:12px;color:var(--mut);margin:2px 0 4px">${esc(internalInfo())}</div>
   <div class="btns" style="margin-top:8px"><button class="pri" onclick="closeForm()">Close</button></div>`;
   $('ov').classList.add('mid','show');
@@ -1319,7 +1380,7 @@ async function syncKeepLocal(){syncBusy=true;syncBtn();try{await syncPush()}catc
 function syncUseDrive(){if(syncRemote)syncPull(syncRemote)}
 async function syncNow(inter){
   if(syncBusy||!canDrive())return;
-  if(framed){if(inter)driveSheet();return}
+  if(framed){if(haOn)return haSync(inter);if(inter)driveSheet();return}
   if(!gcid()){if(inter)driveSheet();return}
   if(!navigator.onLine){if(inter)msg('Offline','Connect to the internet and tap Sync again.');return}
   if(!inter&&!(localStorage.getItem('wb_autosync')==='1'&&tokValid()))return;
@@ -1346,7 +1407,7 @@ window.addEventListener('online',()=>syncNow(false));
 migrateStubs();render();maybeNotify();
 /* Back from Google's sign-in page (iPhone home-screen app): finish what was tapped. */
 (function(){let a=null;try{a=localStorage.getItem('wb_gresume');localStorage.removeItem('wb_gresume')}catch(e){}
-  if(!a)return syncNow(false);
+  if(!a)return HA.ready().then(v=>{haOn=v;if(v)render();syncNow(false)});
   if(a.indexOf('err:')===0)return msg('Google sign-in',a==='err:access_denied'?'Google access was not allowed.':'Google sign-in did not finish. Try again.');
   if(a==='save'){driveSheet();driveSave()}else if(a==='restore'){driveSheet();driveRestore()}else syncNow(true);
 })();
