@@ -1071,14 +1071,22 @@ const HA = (() => {
 
 /* Inside Home Assistant: the budget is shared through S:\AppBackups\weekly-budget.json. */
 let haOn=false;
+const budgetEmpty=d=>!d||!((d.bills||[]).length||(d.income||[]).length||(d.savings||[]).length||(d.extras||[]).length||(d.xfers||[]).length);
 function haPush(){const m=numLS('wb_mod')||Date.now();setLS('wb_mod',m);return HA.save(backupText()).then(()=>{setLS('wb_hsynced',m);syncDone('Synced ✓')})}
 function haPull(o){syncPull(o);setLS('wb_hsynced',Number(o.modAt)||Date.parse(o.savedAt)||Date.now())}
 async function haRemote(){const t=await HA.load();if(!t)return null;try{const o=JSON.parse(t);if(o&&o.app==='weekly-budget'&&o.data)return o}catch(e){}throw new Error('The file on the S: drive is not a Weekly Budget backup.')}
 async function haSync(inter){
   if(syncBusy)return;syncBusy=true;syncBtn();
   try{
-    const remote=await haRemote(),local=JSON.parse(backupText()),lm=numLS('wb_mod'),ls=numLS('wb_hsynced');
-    if(!remote){await haPush();return}
+    let remote=await haRemote();const local=JSON.parse(backupText()),lm=numLS('wb_mod'),ls=numLS('wb_hsynced');
+    /* Never share an empty budget, and never let an empty one replace a real one. */
+    if(!remote){
+      if(budgetEmpty(local.data)){syncDone(inter?'Nothing to sync yet':'');return}
+      remote=await haRemote();               /* check again right before saving, in case someone else just saved */
+      if(!remote){await haPush();return}
+    }
+    if(budgetEmpty(local.data)&&!budgetEmpty(remote.data)){haPull(remote);return}
+    if(budgetEmpty(remote.data)&&!budgetEmpty(local.data)){await haPush();return}
     const rm=Number(remote.modAt)||Date.parse(remote.savedAt)||0;
     if(JSON.stringify(remote.data)===JSON.stringify(local.data)){const v=Math.max(lm,rm);setLS('wb_hsynced',v);setLS('wb_mod',v);syncDone(inter?'Up to date ✓':'');return}
     const localNew=lm>ls,remoteNew=rm>ls;
@@ -1093,7 +1101,7 @@ async function haSync(inter){
 }
 async function haKeep(){syncBusy=true;syncBtn();try{await haPush()}catch(e){msg('Sync failed',e.message)}finally{syncBusy=false;syncBtn()}}
 function haUseShared(){if(syncRemote)haPull(syncRemote)}
-function haSaveAsk(){msg('Save to S: drive?','This replaces the shared copy on the S: drive with the budget on this device.',[['Cancel',''],['Save','haSaveNow()']])}
+function haSaveAsk(){const e=budgetEmpty(JSON.parse(backupText()).data);msg('Save to S: drive?',e?'This device has no bills, income or savings yet. Saving now would replace the shared copy with an empty budget. Use Restore instead to get the shared budget.':'This replaces the shared copy on the S: drive with the budget on this device.',e?[['Cancel','']]:[['Cancel',''],['Save','haSaveNow()']])}
 async function haSaveNow(){syncBusy=true;syncBtn();try{await haPush();msg('Saved','Saved to the S: drive.')}catch(e){msg('Could not save',e.message)}finally{syncBusy=false;syncBtn()}}
 function haRestoreAsk(){msg('Restore from S: drive?','This replaces the budget on this device with the shared copy on the S: drive.',[['Cancel',''],['Restore','haRestoreNow()']])}
 async function haRestoreNow(){try{const o=await haRemote();if(!o)return msg('Nothing saved yet','Nothing has been saved to the S: drive yet.');haPull(o)}catch(e){msg('Could not restore',e.message)}}
