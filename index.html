@@ -179,6 +179,31 @@ main{max-width:760px;padding:32px}
 main:has(.wk){max-width:1120px}
 .item[role=button]:hover{opacity:.8}
 }
+/* Quick Sync button, top right of the first screen (same spot as Movie Tracker and Book Tracker). */
+.wk-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px}
+.wk-top h1{margin:0}
+.wk-sync{border:1px solid var(--ln);background:var(--sf);color:var(--ink);font-family:inherit;font-weight:600;font-size:14px;padding:7px 12px;border-radius:10px;cursor:pointer;white-space:nowrap}
+/* Backup & sync card: the same card in Movie Tracker, Weekly Budget and Book Tracker. */
+.bs-card{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:12px;text-align:left;--acc:var(--sav)}
+.sheet .bs-card{border:0;padding:0;margin:0}
+.bs-card h3{font-size:16px;font-weight:600;margin:0 0 2px}
+.bs-card b{font-weight:600}
+.bs-toggle{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0 10px;font-size:13px}
+.bs-toggle small{display:block;color:var(--mut);font-size:11.5px}
+.bs-sec{border-top:1px solid var(--ln);padding-top:12px;margin-top:2px}
+.bs-sec+.bs-sec{margin-top:4px}
+.bs-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px;font-size:14px}
+.bs-tag{font-size:11px;font-weight:600;color:var(--acc);background:color-mix(in srgb,var(--acc) 15%,transparent);border-radius:999px;padding:2px 8px}
+.bs-p{color:var(--mut);font-size:12.5px;margin:0 0 8px}
+.bs-note{font-size:12px;color:var(--mut);margin:8px 0 10px;min-height:1em}
+.bs-err{color:var(--bill)}
+.bs-ok{color:var(--sav)}
+.bs-pri{width:100%;border:0;background:var(--acc);color:var(--onacc);font-family:inherit;font-weight:600;font-size:14.5px;padding:12px;border-radius:12px;cursor:pointer;display:block}
+.bs-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.bs-ghost{border:1px solid var(--ln);background:transparent;color:var(--acc);font-family:inherit;font-weight:600;font-size:13px;width:100%;padding:9px;border-radius:10px;cursor:pointer}
+.bs-pri:disabled,.bs-ghost:disabled{opacity:.45;cursor:default}
+.bs-link{border:0;background:none;color:var(--acc);font-family:inherit;font-weight:600;font-size:12.5px;cursor:pointer;padding:0}
+.bs-more summary{font-size:13px;color:var(--mut);cursor:pointer;padding:6px 0}
 </style>
 </head>
 <body>
@@ -769,7 +794,7 @@ function weekView(){
     :short>0?`<div class="warn">Savings are short by ${fmt(short)} a week. After bills, only ${fmt(savT)} is left for savings (planned ${fmt(sav)}). Nothing is left for spending.</div>`
     :has?`<div class="cap" style="margin-top:8px">${extra>0?`${fmt(extra)} a week (${fmt(extra*52/12)} a month) of unspent money is going to savings. It shrinks as you add bills.`:'Nothing extra left over, so only your planned savings are covered.'}</div>`:'';
   const pct=v=>inc>0?Math.max(0,Math.min(100,v/inc*100)):0;
-  let h=paycheckCard()+potentialCard()+remindersCard();
+  let h=`<div class="wk-top"><h1>Weekly</h1><button id="syncb" class="wk-sync" onclick="syncNow(true)" title="${esc(syncInfo())}">${syncBusy?'Syncing…':'↻ Sync'}</button></div>`+paycheckCard()+potentialCard()+remindersCard();
   h+=`<div class="hero"><div class="cap">${label}</div><div class="big" style="color:${big<0?'var(--bill)':'var(--ink)'}">${fmt(big)}</div>
   ${pie([[bil,'var(--bill)'],[ext,'var(--ext)'],[savT,'var(--sav)'],[Math.max(spd,0),'var(--spd)']],inc>0?savT/inc*100:0)}
   ${note}
@@ -798,7 +823,6 @@ function weekView(){
   <div class="row"><span><i class="dot" style="background:var(--spd)"></i>Spending${inc>0?' · '+Math.round(Math.max(spd,0)/inc*100)+'%':''}</span><b>${fmt(spd*52)}</b></div></div>`;
   const onlyTot=(l,c)=>tot(sum(l.map(x=>x.amount*factor[x.rep])),c);
   h+=`<div class="card inc" ${nav('income')}><h2>Income</h2>${onlyTot(S.income,'iv')}</div><div class="card bill" ${nav('bills')}><h2>Bills</h2>${onlyTot(S.bills,'bv')}</div>${ext>0?`<div class="card ext" ${nav('extra')}><h2>Extra payments</h2>${tot(ext,'ex')}</div>`:''}<div class="card green" ${nav('savings')}><h2>Savings</h2>${tot(savT,'sv')}</div>`;
-  h+=`<div style="display:flex;gap:8px;margin:12px 0 0"><button class="add" style="margin:0;flex:2" onclick="saveRestoreSheet()">Save/Restore</button><button class="add" id="syncb" style="margin:0;flex:1;background:var(--sf);color:var(--ink);border:1px solid var(--ln)" onclick="syncNow(true)" title="${esc(syncInfo())}">${syncBusy?'Syncing…':'⟳ Sync'}</button></div>`;
   return '<div class="wk">'+h+'</div>';
 }
 function setTarget(v){S.target=v===''?'':String(Math.max(0,parseFloat(v)||0));save();render()}
@@ -940,8 +964,9 @@ function setPb(on){S.pbOn=!!on;if(!on&&tab==='paycheck')tab='settings';save();re
 function settingsView(){
   const row=(t,d,k,on)=>`<div class="row" style="padding:12px 0;align-items:center"><span>${t}<small class="wy" style="display:block;text-align:left;font-size:12px;color:var(--mut)">${d}</small></span><label class="sw"><input type="checkbox" ${on?'checked':''} onchange="setFlag('${k}',this.checked)" aria-label="${t}"><span class="trk"></span></label></div>`;
   const adv=`<div class="card">${row('Advanced budget','Turn off for a simple budget with only the Weekly, Bills, Income and Savings screens. Extra payments, Transfers, the savings goal and Paycheck breakdown are hidden and left out of every total.','advOff',advOn())}</div>`;
-  if(!advOn())return `<div class="ls"><h1>Settings</h1>${adv}<div class="cap" style="margin-top:8px">Your entries are kept while Advanced budget is off, so turning it back on brings everything back.</div></div>`;
-  return `<div class="ls"><h1>Settings</h1>${adv}<div class="card"><h2>Screens</h2>${row('Extra payments','Adds the Extra screen. Turn off to hide it and leave extra payments out of every total.','extraOff',extraOn())}${row('Transfers','Adds the Transfers screen and card. Turn off to hide them and the income account choice.','xferOff',xferOn())}<div class="row" style="padding:12px 0;align-items:center"><span>Paycheck breakdown<small class="wy" style="display:block;text-align:left;font-size:12px;color:var(--mut)">Adds a screen to scan a paystub and see where each paycheck goes.</small></span><label class="sw"><input type="checkbox" ${pbOn()?'checked':''} onchange="setPb(this.checked)" aria-label="Paycheck breakdown"><span class="trk"></span></label></div><div class="cap" style="margin-top:8px">Your entries are kept when a screen is off, so turning it back on brings them back.</div></div></div>`;
+  bsInSheet=false;
+  if(!advOn())return `<div class="ls"><h1>Settings</h1>${adv}<div class="cap" style="margin-top:8px;margin-bottom:12px">Your entries are kept while Advanced budget is off, so turning it back on brings everything back.</div>${bsCard()}</div>`;
+  return `<div class="ls"><h1>Settings</h1>${adv}<div class="card"><h2>Screens</h2>${row('Extra payments','Adds the Extra screen. Turn off to hide it and leave extra payments out of every total.','extraOff',extraOn())}${row('Transfers','Adds the Transfers screen and card. Turn off to hide them and the income account choice.','xferOff',xferOn())}<div class="row" style="padding:12px 0;align-items:center"><span>Paycheck breakdown<small class="wy" style="display:block;text-align:left;font-size:12px;color:var(--mut)">Adds a screen to scan a paystub and see where each paycheck goes.</small></span><label class="sw"><input type="checkbox" ${pbOn()?'checked':''} onchange="setPb(this.checked)" aria-label="Paycheck breakdown"><span class="trk"></span></label></div><div class="cap" style="margin-top:8px">Your entries are kept when a screen is off, so turning it back on brings them back.</div></div>${bsCard()}</div>`;
 }
 function extraView(){
   const T=extW(),items=sortAsc(S.extras).map(it=>{const b=S.bills.find(q=>q.id===it.bill),w=it.amount*factor[it.rep];
@@ -1230,23 +1255,117 @@ function readExcel(inp){
   r.onerror=()=>msg('Could not restore','The file could not be read.');
   r.readAsArrayBuffer(f);
 }
+/* ---------- Backup & sync card (the same card in Movie Tracker, Weekly Budget and Book Tracker) ----------
+   Three ways to keep a copy: the S: drive (shared through Home Assistant), Google Drive, and a folder on this device. */
+/* "This device" backups: save to, and restore from, a folder you choose.
+   - Computers (Chrome, Edge): tap Choose folder once. Save writes the backup file into that folder and Restore reads it back.
+   - Phones and other browsers: Save asks where to put the file (iPhone: Save to Files, then pick a folder;
+     Android and others: the download, where the browser can ask for a folder). Restore opens the file picker in any folder.
+   The same file is used in Movie Tracker, Weekly Budget and Book Tracker. */
+function makeLocalFolder({ key, fileName, datedName, framed }) {
+  const canPick = () => !framed && typeof window.showDirectoryPicker === 'function';
+  const useShare = () => framed || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  const idb = (mode, fn) => new Promise((ok, bad) => {
+    const o = indexedDB.open('backup-folder', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('h');
+    o.onerror = () => bad(o.error);
+    o.onsuccess = () => { const tx = o.result.transaction('h', mode), r = fn(tx.objectStore('h')); tx.oncomplete = () => ok(r && r.result); tx.onerror = () => bad(tx.error); };
+  });
+  let dir = null, loaded = null;
+  const ready = () => loaded ||= (canPick() ? idb('readonly', (s) => s.get(key)).then((h) => { dir = h || null; }).catch(() => {}) : Promise.resolve());
+  async function allowed(h) {
+    const o = { mode: 'readwrite' };
+    if (await h.queryPermission(o) === 'granted') return true;
+    return (await h.requestPermission(o)) === 'granted';
+  }
+  const noAccess = () => new Error('The app was not allowed to use that folder. Tap Change folder and pick it again.');
+  return {
+    canPick, ready,
+    folderName: () => (dir ? dir.name : ''),
+    /* Must run straight from a tap. Returns the folder's name, or '' if cancelled. */
+    async choose() {
+      try { dir = await window.showDirectoryPicker({ id: key, mode: 'readwrite' }); } catch (e) { if (e.name === 'AbortError') return ''; throw e; }
+      await idb('readwrite', (s) => s.put(dir, key)).catch(() => {});
+      return dir.name;
+    },
+    /* Returns where it went ({ where }) or null if cancelled. */
+    async save(text) {
+      await ready();
+      if (dir) {
+        if (!(await allowed(dir))) throw noAccess();
+        const w = await (await dir.getFileHandle(fileName, { create: true })).createWritable();
+        await w.write(text); await w.close();
+        return { where: dir.name };
+      }
+      if (!framed && typeof window.showSaveFilePicker === 'function') {
+        try {
+          const fh = await window.showSaveFilePicker({ id: key, suggestedName: fileName, types: [{ description: 'Backup file', accept: { 'application/json': ['.json'] } }] });
+          const w = await fh.createWritable(); await w.write(text); await w.close();
+          return { where: fh.name };
+        } catch (e) { if (e.name === 'AbortError') return null; throw e; }
+      }
+      const file = new File([text], datedName || fileName, { type: 'application/json' });
+      if (useShare() && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); return { where: 'share' }; } catch (e) { if (e.name === 'AbortError') return null; }
+      }
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      return { where: 'download' };
+    },
+    /* Returns { name, text }, or nothing if cancelled. */
+    async restore() {
+      await ready();
+      if (dir) {
+        if (!(await allowed(dir))) throw noAccess();
+        try { const f = await (await dir.getFileHandle(fileName)).getFile(); return { name: f.name, text: await f.text() }; } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+      }
+      return new Promise((ok) => {
+        const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
+        inp.onchange = async () => { const f = inp.files && inp.files[0]; ok(f ? { name: f.name, text: await f.text() } : null); };
+        inp.click();
+      });
+    },
+  };
+}
+
+const bsFolder=makeLocalFolder({key:'weekly-budget',fileName:'weekly-budget-backup.json',framed});
+bsFolder.ready().then(()=>{if(bsFolder.folderName()&&tab==='settings')render()});
+/* Show the S: drive section? Until you choose, it shows inside Home Assistant and hides everywhere else. */
+function showSDrive(){try{const v=localStorage.getItem('wb_showSDrive');if(v!==null)return v==='1'}catch(e){}return haOn}
+function setSDrive(on){try{localStorage.setItem('wb_showSDrive',on?'1':'0')}catch(e){}bsRefresh()}
+let bsInSheet=false;
+function bsRefresh(){if(bsInSheet&&$('ov').classList.contains('show'))saveRestoreSheet();else render()}
+function bsCard(){
+  const sd=showSDrive(),ha=haOn,dis=ha?'':'disabled',fname=bsFolder.folderName();
+  const sdrive=!sd?'':`<div class="bs-sec"><div class="bs-head"><b>S: drive</b><span class="bs-tag">${ha?'Shared':'Home Assistant only'}</span></div>
+    <p class="bs-p">${ha?'Shared with everyone who uses this app in Home Assistant (AppBackups\\weekly-budget.json). It syncs when the app opens, when you come back to it, and a few seconds after changes.':'Works when the app is opened from the Home Assistant dashboard. Open it there to sync.'}</p>
+    <button class="bs-pri" onclick="${bsInSheet?'closeForm();':''}syncNow(true)" ${dis}>⟳ Sync now</button>
+    ${ha?`<div class="bs-note" id="bsl">${esc(syncInfo())}</div>`:''}
+    <div class="bs-pair"><button class="bs-ghost" onclick="haSaveAsk()" ${dis}>Save to S: drive</button><button class="bs-ghost" onclick="haRestoreAsk()" ${dis}>Restore from S: drive</button></div>
+    <div class="bs-note">Save replaces the shared copy with this device's budget. Restore replaces this device's budget with the shared copy.</div></div>`;
+  const google=!canDrive()?'':`<div class="bs-sec"><div class="bs-head"><b>Google Drive</b></div>
+    <p class="bs-p">${framed?'Save opens your phone\'s share menu: pick <b>Drive</b> (or Save to Files › Google Drive). Restore opens the file picker: go to <b>Google Drive</b> and open weekly-budget-backup.json.':'Save puts weekly-budget-backup.json in your Google Drive. The first time, Google asks which account to use. The app can only see files it created.'}</p>
+    <div class="bs-pair"><button class="bs-ghost" onclick="driveSave()">Save to Google Drive</button><button class="bs-ghost" onclick="driveRestore()">Restore from Google Drive</button></div>
+    <div class="bs-note" id="dm">${framed?'':'Save replaces the copy in Google Drive with this device\'s budget. Restore replaces this device\'s budget with that copy.'}</div></div>`;
+  const local=`<div class="bs-sec"><div class="bs-head"><b>This device</b>${bsFolder.canPick()?`<button class="bs-link" onclick="bsPick()">${fname?'Change folder':'Choose folder'}</button>`:''}</div>
+    <p class="bs-p">${bsFolder.canPick()?(fname?`Saves <b>weekly-budget-backup.json</b> in your <b>${esc(fname)}</b> folder.`:'Choose a folder on this computer to keep your backup in, or pick where to save each time.'):'Save asks where to put the backup file (on iPhone, pick <b>Save to Files</b> and choose a folder). Restore lets you open it from any folder.'}</p>
+    <div class="bs-pair"><button class="bs-ghost" onclick="bsSave()">${fname?'Save to folder':'Save a backup file'}</button><button class="bs-ghost" onclick="bsRestore()">${fname?'Restore from folder':'Restore from a backup file'}</button></div>
+    <div class="bs-note">Restore replaces this device's budget with the backup.</div>
+    <details class="bs-more"><summary>More ways to back up</summary>
+      <div class="bs-pair"><button class="bs-ghost" onclick="restoreSheet()">Restore from text</button><button class="bs-ghost" onclick="copySheet()">Copy backup text</button></div>
+      <div class="bs-pair">${hasDl?`<button class="bs-ghost" onclick="closeForm();exportXlsx()">Export to Excel</button>`:''}<button class="bs-ghost" onclick="closeForm();document.getElementById('xf').click()">Restore from Excel</button></div>
+      <div class="bs-pair"><button class="bs-ghost" onclick="saveInternal()">Save to Internal Backup</button><button class="bs-ghost" onclick="restoreInternal()">Restore from Internal Backup</button></div>
+      <div class="bs-note">${esc(internalInfo())}</div></details></div>`;
+  return `<div class="bs-card"><h3>Backup &amp; sync</h3>
+    <div class="bs-toggle"><span>Show S: drive<small>For syncing with your household through Home Assistant. Turn off if you don't use it.</small></span><label class="sw"><input type="checkbox" ${sd?'checked':''} onchange="setSDrive(this.checked)" aria-label="Show S: drive"><span class="trk"></span></label></div>
+    ${sdrive}${google}${local}</div>`;
+}
+async function bsPick(){try{const n=await bsFolder.choose();if(n)msg('Folder chosen','Backups will be saved in your '+n+' folder.')}catch(e){msg('Could not use that folder',e.message||'The folder could not be opened.')}}
+async function bsSave(){try{const r=await bsFolder.save(backupText());if(r&&r.where!=='share'&&r.where!=='download')msg('Saved','Saved to '+r.where+'.')}catch(e){msg('Could not save',e.message||'The backup could not be saved.')}}
+async function bsRestore(){try{const f=await bsFolder.restore();if(f&&!tryRestore(f.text))msg('Could not restore','That file is not a Weekly Budget backup.')}catch(e){msg('Could not restore',e.message||'The backup could not be read.')}}
 function saveRestoreSheet(){
-  const sec='background:var(--sf);color:var(--ink);border:1px solid var(--ln)',b=(label,fn,st)=>`<button class="add" style="margin:0 0 8px;font-size:15px;padding:12px;${st||''}" onclick="${fn}">${label}</button>`;
-  const hd=t=>`<div style="font-size:13px;font-weight:600;color:var(--mut);margin:14px 0 8px">${t}</div>`,note=t=>`<div style="font-size:12px;color:var(--mut);margin:-2px 0 8px">${t}</div>`;
-  $('sheet').innerHTML=`<h3 style="margin-bottom:0">Backup &amp; sync</h3>
-  ${haOn?hd('Shared sync (Home Assistant)')+note('Syncs with everyone using this app in Home Assistant, through the S: drive (AppBackups\\weekly-budget.json). It syncs when the app opens, when you come back to it, and a few seconds after changes.')+b('⟳ Sync now','closeForm();syncNow(true)')+note(esc(syncInfo()))
-   +hd('S: drive')+b('Save to S: drive','haSaveAsk()',sec)+b('Restore from S: drive','haRestoreAsk()',sec)
-   :canDrive()?hd('Google Drive')+b('Save to Google Drive','driveSheet()',sec)+b('Restore from Google Drive','driveSheet()',sec):''}
-  ${hd('This device')}
-  ${hasDl?b('Save a backup file',"closeForm();saveBackup()",sec):''}
-  ${b('Restore from a backup file or text','restoreSheet()',sec)}
-  ${hasDl?b('Export to Excel',"closeForm();exportXlsx()",sec):''}
-  ${b('Restore from Excel',"closeForm();document.getElementById('xf').click()",sec)}
-  ${b('Save to Internal Backup','saveInternal()',sec)}
-  ${b('Restore from Internal Backup','restoreInternal()',sec)}
-  ${b('Copy backup text','copySheet()',sec)}
-  <div style="font-size:12px;color:var(--mut);margin:2px 0 4px">${esc(internalInfo())}</div>
-  <div class="btns" style="margin-top:8px"><button class="pri" onclick="closeForm()">Close</button></div>`;
+  bsInSheet=true;
+  $('sheet').innerHTML=bsCard()+`<div class="btns" style="margin-top:8px"><button class="pri" onclick="closeForm()">Close</button></div>`;
   $('ov').classList.add('mid','show');
 }
 function copySheet(){
@@ -1366,7 +1485,7 @@ function numLS(k){try{return Number(localStorage.getItem(k))||0}catch(e){return 
 function setLS(k,v){try{localStorage.setItem(k,String(v))}catch(e){}}
 function tokValid(){try{const t=JSON.parse(localStorage.getItem('wb_gtok')||'null');if(t&&t.exp>Date.now()+60000){gTok=t.tok;gExp=t.exp;return true}}catch(e){}return false}
 function syncInfo(){const t=numLS('wb_lastsync');return t?'Last synced '+new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Not synced yet'}
-function syncBtn(t){const b=$('syncb');if(b){b.textContent=t||(syncBusy?'Syncing…':'⟳ Sync');b.title=syncInfo()}}
+function syncBtn(t){const b=$('syncb');if(b){b.textContent=t||(syncBusy?'Syncing…':'↻ Sync');b.title=syncInfo()}const l=$('bsl');if(l)l.textContent=syncBusy?'Syncing…':syncInfo()}
 function schedSync(){if(typeof localStorage==='undefined')return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(false),4000)}
 async function drivePut(f,body){
   if(f)return drv('https://www.googleapis.com/upload/drive/v3/files/'+f.id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
